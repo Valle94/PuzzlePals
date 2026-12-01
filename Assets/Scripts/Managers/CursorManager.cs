@@ -5,6 +5,13 @@ public class CursorManager : MonoBehaviour
     // Start is called once before the first execution of Update after the MonoBehaviour is created
     void Start()
     {
+        // MULTIPLAYER: after an online restart the player is already in the game, so keep the cursor locked
+        if (Multiplayer.Instance != null && Multiplayer.Instance.LocalPlayer != null)
+        {
+            HideCursor();
+            return;
+        }
+
         ShowCursor();
     }
 

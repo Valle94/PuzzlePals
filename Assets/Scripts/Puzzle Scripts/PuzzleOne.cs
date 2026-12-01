@@ -1,9 +1,10 @@
 using UnityEngine;
 using TMPro;
 using System.Collections.Generic;
+using Unity.Netcode;
 
 
-public class PuzzleOne : MonoBehaviour
+public class PuzzleOne : NetworkPuzzleBase
 {
     [Header("Text Fields")]
     [SerializeField] private TMP_InputField ansText;
@@ -19,15 +20,50 @@ public class PuzzleOne : MonoBehaviour
 
     [SerializeField] private List<string> passShapeList = new List<string>() { "Cube", "Diamond", "Triangle", "Square" };
     private string password;
-    private bool completePuzzle = false;
+
+    // MULTIPLAYER: the host picks the shape and shares it so both players see the same puzzle.
+    private readonly NetworkVariable<int> sharedShapeIndex = new NetworkVariable<int>(-1);
+
+    protected override Canvas PlayerOneCanvas => playerMKCanvas;
+    protected override Canvas PlayerTwoCanvas => playerCCanvas;
+
     void Start()
     {
         // Double checks the canvas for both players are off
         playerMKCanvas.GetComponent<Canvas>().enabled = (false);
         playerCCanvas.GetComponent<Canvas>().enabled = (false);
 
-        // get the randome shape being used and assigns it to the text in the canvas too
-        string shapeAns = GetRandomShape(passShapeList);
+        // Offline: pick the random shape here. Online: the host picks it in OnPuzzleNetworkSpawn.
+        if (!IsSpawned)
+        {
+            ApplyShape(GetRandomShape(passShapeList));
+        }
+    }
+
+    protected override void OnPuzzleNetworkSpawn()
+    {
+        if (IsServer && sharedShapeIndex.Value < 0)
+        {
+            sharedShapeIndex.Value = Random.Range(0, passShapeList.Count);
+        }
+
+        sharedShapeIndex.OnValueChanged += HandleShapeChanged;
+        if (sharedShapeIndex.Value >= 0) { ApplyShape(passShapeList[sharedShapeIndex.Value]); }
+    }
+
+    protected override void OnPuzzleNetworkDespawn()
+    {
+        sharedShapeIndex.OnValueChanged -= HandleShapeChanged;
+    }
+
+    private void HandleShapeChanged(int previousValue, int newValue)
+    {
+        if (newValue >= 0) { ApplyShape(passShapeList[newValue]); }
+    }
+
+    // Shows the shape on the canvas and sets the matching password
+    private void ApplyShape(string shapeAns)
+    {
         ranShapetext.text = shapeAns;
 
         // Depending on the shape picked the password string is assigned to the correct passphrase
@@ -98,29 +134,28 @@ public class PuzzleOne : MonoBehaviour
     //If it is right and the puzzle is compleet the UI truns off for both players
     public void SubmitAnswer()
     {
+        if (IsSolved) { return; }
+
         string playerAns = ansText.text;
-        
+
         if (playerAns == password)
         {
-            completePuzzle = true;
+            ReportSolved();   // tells every computer the puzzle is done
         }
 
         else
         {
             audioManager.PlayIncorrectAnswer();
         }
+    }
 
-        if (completePuzzle == true)
-        {
-            levelExit.UnlockDoor();
-            playerCCanvas.GetComponent<Canvas>().enabled = (false);
-            playerMKCanvas.GetComponent<Canvas>().enabled = (false);
+    // Runs on BOTH computers when the puzzle is solved
+    protected override void OnSolved()
+    {
+        levelExit.UnlockDoor();
+        playerCCanvas.GetComponent<Canvas>().enabled = (false);
+        playerMKCanvas.GetComponent<Canvas>().enabled = (false);
 
-            PlayerInteraction[] players = FindObjectsByType<PlayerInteraction>();
-            foreach (var player in players)
-            {
-                player.CloseUI();
-            }
-        }
+        CloseLocalPlayersUI();
     }
 }

@@ -2,8 +2,9 @@ using UnityEngine;
 using TMPro;
 using System.Collections.Generic;
 using UnityEngine.UI;
+using Unity.Netcode;
 
-public class Puzzle2 : MonoBehaviour
+public class Puzzle2 : NetworkPuzzleBase
 {
     [Header("Player One")]
     [SerializeField] Canvas playerMKCanvas;
@@ -34,23 +35,32 @@ public class Puzzle2 : MonoBehaviour
 
     private bool playerOneGridCreated = false;
 
-    private void GeneratePuzzle()
+    // MULTIPLAYER: the host picks a random "seed" number and shares it. Both computers
+    // build the puzzle from the same seed, so they get the exact same grid.
+    private readonly NetworkVariable<int> sharedSeed = new NetworkVariable<int>(0);
+    private int builtSeed = 0;
+    private readonly List<GameObject> spawnedSquares = new List<GameObject>();
+
+    protected override Canvas PlayerOneCanvas => playerMKCanvas;
+    protected override Canvas PlayerTwoCanvas => playerCCanvas;
+
+    private void GeneratePuzzle(System.Random rng)
     {
         // Randomly chooses a grid size of a 2x2, 3x3, or 4x4
-        gridSize = Random.Range(2, 5);
+        gridSize = rng.Next(2, 5);
 
         // get total number of buttons needed
         int totalSquares = gridSize * gridSize;
 
         // Randomly choose how many squares are shaded
-        shadedAmount = Random.Range(1, Mathf.Min(totalSquares, 6) + 1);
+        shadedAmount = rng.Next(1, Mathf.Min(totalSquares, 6) + 1);
 
         correctShadedSquares.Clear();
 
-        // Keep choosing random squares 
+        // Keep choosing random squares
         while (correctShadedSquares.Count < shadedAmount)
         {
-            int randomSquare = Random.Range(0, totalSquares);
+            int randomSquare = rng.Next(0, totalSquares);
 
             if (!correctShadedSquares.Contains(randomSquare))
             {
@@ -60,6 +70,25 @@ public class Puzzle2 : MonoBehaviour
 
         Debug.Log("Grid Size: " + gridSize + "x" + gridSize);
         Debug.Log("Shaded Squares: " + shadedAmount);
+    }
+
+    // Builds (or rebuilds) the whole puzzle from a seed
+    private void BuildPuzzle(int seed)
+    {
+        if (seed == builtSeed) { return; }
+        builtSeed = seed;
+
+        // Remove any squares made from an earlier seed
+        foreach (GameObject square in spawnedSquares)
+        {
+            if (square != null) { Destroy(square); }
+        }
+        spawnedSquares.Clear();
+        playerShadedSquares.Clear();
+        playerOneGridCreated = false;
+
+        GeneratePuzzle(new System.Random(seed));
+        CreatePlayerTwoGrid();
     }
 
     private void CreatePlayerOneGrid()
@@ -78,6 +107,7 @@ public class Puzzle2 : MonoBehaviour
         {
             GameObject square =
                 Instantiate(gridButtonPrefab, playerOneGridParent);
+            spawnedSquares.Add(square);
 
             Button button = square.GetComponent<Button>();
 
@@ -105,6 +135,7 @@ public class Puzzle2 : MonoBehaviour
         {
             GameObject square =
                 Instantiate(gridButtonPrefab, playerTwoGridParent);
+            spawnedSquares.Add(square);
 
             Button button = square.GetComponent<Button>();
 
@@ -140,12 +171,12 @@ public class Puzzle2 : MonoBehaviour
     public void SubmitGrid()
     {
 
-        if (completePuzzle)
+        if (completePuzzle || IsSolved)
         {
             return;
         }
 
-        
+
         if (playerShadedSquares.Count != correctShadedSquares.Count)
         {
             audioManager.PlayIncorrectAnswer();
@@ -163,19 +194,18 @@ public class Puzzle2 : MonoBehaviour
             }
         }
 
+        ReportSolved();   // tells every computer the puzzle is done
+    }
+
+    // Runs on BOTH computers when the puzzle is solved
+    protected override void OnSolved()
+    {
         completePuzzle = true;
 
-        if (completePuzzle == true)
-        {
-            levelExit.UnlockDoor();
-            playerCCanvas.GetComponent<Canvas>().enabled = (false);
-            playerMKCanvas.GetComponent<Canvas>().enabled = (false);
-            PlayerInteraction[] players = FindObjectsByType<PlayerInteraction>();
-            foreach (var player in players)
-            {
-                player.CloseUI();
-            }
-        }
+        levelExit.UnlockDoor();
+        playerCCanvas.GetComponent<Canvas>().enabled = (false);
+        playerMKCanvas.GetComponent<Canvas>().enabled = (false);
+        CloseLocalPlayersUI();
 
         Debug.Log("PUZZLE TWO COMPLETE!");
     }
@@ -248,8 +278,32 @@ public class Puzzle2 : MonoBehaviour
         playerMKCanvas.GetComponent<Canvas>().enabled = (false);
         playerCCanvas.GetComponent<Canvas>().enabled = (false);
 
-        GeneratePuzzle();
-        CreatePlayerTwoGrid();
+        // Offline: build a random puzzle now. Online: the host shares a seed in OnPuzzleNetworkSpawn.
+        if (!IsSpawned)
+        {
+            BuildPuzzle(Random.Range(1, int.MaxValue));
+        }
+    }
+
+    protected override void OnPuzzleNetworkSpawn()
+    {
+        if (IsServer && sharedSeed.Value == 0)
+        {
+            sharedSeed.Value = Random.Range(1, int.MaxValue);
+        }
+
+        sharedSeed.OnValueChanged += HandleSeedChanged;
+        if (sharedSeed.Value != 0) { BuildPuzzle(sharedSeed.Value); }
+    }
+
+    protected override void OnPuzzleNetworkDespawn()
+    {
+        sharedSeed.OnValueChanged -= HandleSeedChanged;
+    }
+
+    private void HandleSeedChanged(int previousValue, int newValue)
+    {
+        if (newValue != 0) { BuildPuzzle(newValue); }
     }
 
     // Update is called once per frame

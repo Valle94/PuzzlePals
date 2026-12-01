@@ -1,9 +1,10 @@
+using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using UnityEngine.Events;
 
-public class PlayerInteraction : MonoBehaviour
+public class PlayerInteraction : NetworkBehaviour
 {
     [Header("Components")]
     [SerializeField] Camera camera;
@@ -28,6 +29,9 @@ public class PlayerInteraction : MonoBehaviour
     // Update is called once per frame
     void Update()
     {
+        // Only the player at this computer aims and interacts
+        if (IsSpawned && !IsOwner) { return; }
+
         ChangeCrosshair();
     }
 
@@ -110,6 +114,9 @@ public class PlayerInteraction : MonoBehaviour
     // This method closes the UI window 
     public void CloseUI()
     {
+        // Online, only close the UI of the player sitting at this computer
+        if (IsSpawned && !IsOwner) { return; }
+
         if (uiOpen == true)
         {
             // TEMP: Simulate closing a UI puzzle
@@ -128,6 +135,13 @@ public class PlayerInteraction : MonoBehaviour
             Puzzle4 puzzle4 = FindAnyObjectByType<Puzzle4>();
             if (puzzle4) { puzzle4.OnClose(this.gameObject); }
         }
+    }
+
+    // MULTIPLAYER: only the host can restart the level for everyone, so a joining player asks the host
+    [Rpc(SendTo.Server)]
+    public void RequestRestartRpc()
+    {
+        if (Multiplayer.Instance != null) { Multiplayer.Instance.RestartLevel(); }
     }
 
     // Public player input methods

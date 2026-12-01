@@ -29,6 +29,15 @@ public class RestartGame : MonoBehaviour
     public void Restart()
     {
         if (isRestarting) { return; }   // Prevent double-clicks from loading twice
+
+        // MULTIPLAYER: online, the host reloads the level for both players
+        if (Multiplayer.Instance != null && Multiplayer.Instance.IsConnected)
+        {
+            isRestarting = true;
+            Multiplayer.Instance.RequestRestart();
+            return;
+        }
+
         isRestarting = true;
 
         Time.timeScale = 1f;            // In case the game was paused

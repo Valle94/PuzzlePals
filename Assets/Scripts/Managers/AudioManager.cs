@@ -1,5 +1,4 @@
 
-using Unity.VisualScripting;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -19,7 +18,12 @@ public class AudioManager : MonoBehaviour
     [SerializeField] private AudioClip incorrectAnswer;
     [SerializeField] private AudioClip doorUnlock;
 
-
+    [Header("Interface")]
+    [SerializeField] Slider musicSlider;
+    [SerializeField] Toggle musicToggle;
+    [SerializeField] Slider sfxSlider;
+    [SerializeField] Toggle sfxToggle;
+ 
     [Header("Volume Settings")]
     [SerializeField, Range (0f, 1f)] 
     private float musicVolume = 0.4f;
@@ -66,28 +70,33 @@ public class AudioManager : MonoBehaviour
     }
 
 
-    public void SetMusicVolume(float vaule)
+    public void SetMusicVolume()
     {
-        musicVolume = vaule;
-        Debug.Log("Music Slider Value: " + vaule);
+        musicVolume = musicSlider.value;
+        Debug.Log("Music Slider Value: " + musicVolume);
         UpdateVolumes();
     }
 
-    public void SetSFXVolume(float vaule)
+    public void SetSFXVolume(float value)
     {
-        sfxVolume = vaule;
+        sfxVolume = sfxSlider.value;
         UpdateVolumes();
     }
 
     public void ToggleMusicMute()
     {
-        musicMuted = !musicMuted;
+        musicMuted = musicToggle.isOn;
         UpdateVolumes();
     }
 
     public void ToggleSFXMute()
     {
-        sfxMuted = !sfxMuted;
+        sfxMuted = sfxToggle.isOn;
         UpdateVolumes();
+    }
+
+    public float GetSFXVolume()
+    {
+        return sfxVolume;
     }
 }

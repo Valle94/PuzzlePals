@@ -14,6 +14,7 @@ public class Puzzle3 : MonoBehaviour
     [SerializeField] TextMeshProUGUI[] progressTexts;
     [SerializeField] Sprite[] darkImages;
     [SerializeField] Sprite[] litImages;
+    [SerializeField] AudioManager audioManager;
 
     [Header("Puzzle Params")]
     [SerializeField] private int maxSequenceLength = 5;
@@ -107,8 +108,8 @@ public class Puzzle3 : MonoBehaviour
             {
                 Debug.Log("Game Over! You entered the wrong sequence.");
                 SetButtonsInteractable(false);
-                leftAudio.PlayOneShot(failSound, 0.4f);
-                rightAudio.PlayOneShot(failSound, 0.4f);
+                leftAudio.PlayOneShot(failSound, 0.4f * audioManager.GetSFXVolume());
+                rightAudio.PlayOneShot(failSound, 0.4f * audioManager.GetSFXVolume());
 
                 ResetPuzzle();
             }
@@ -161,7 +162,7 @@ public class Puzzle3 : MonoBehaviour
             Image image = playerTwoButtons[index].GetComponent<Image>();
             image.sprite = litImages[index];
 
-            rightAudio.PlayOneShot(buttonSounds[index], 1.5f);
+            rightAudio.PlayOneShot(buttonSounds[index], 1.5f * audioManager.GetSFXVolume());
 
             yield return new WaitForSeconds(flashDuration);
 
@@ -173,7 +174,7 @@ public class Puzzle3 : MonoBehaviour
             Image image = playerOneButtons[index].GetComponent<Image>();
             image.sprite = litImages[index];
 
-            leftAudio.PlayOneShot(buttonSounds[index], 1.5f);
+            leftAudio.PlayOneShot(buttonSounds[index], 1.5f * audioManager.GetSFXVolume());
 
             yield return new WaitForSeconds(flashDuration);
 

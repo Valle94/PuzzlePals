@@ -99,6 +99,9 @@ public class Multiplayer : MonoBehaviour
         keyboardMouseSpawnPose = MakePose(keyboardMouseSpawnPoint, transform.position + Vector3.left * 1.5f);
         controllerSpawnPose = MakePose(controllerSpawnPoint, transform.position + Vector3.right * 1.5f);
 
+        if (keyboardMouseSpawnPoint == null) { Debug.LogWarning("[Multiplayer] 'Keyboard Mouse Spawn Point' is empty, PlayerMK will spawn next to the NetworkManager."); }
+        if (controllerSpawnPoint == null) { Debug.LogWarning("[Multiplayer] 'Controller Spawn Point' is empty, PlayerC will spawn next to the NetworkManager."); }
+
         ipInput = directIpAddress;
     }
 
@@ -169,6 +172,7 @@ public class Multiplayer : MonoBehaviour
 
     private GameObject PrefabFor(PlayerRole role) => role == PlayerRole.Controller ? controllerPlayerPrefab : keyboardMousePlayerPrefab;
     private Pose SpawnPoseFor(PlayerRole role) => role == PlayerRole.Controller ? controllerSpawnPose : keyboardMouseSpawnPose;
+    public Pose GetSpawnPose(PlayerRole role) => SpawnPoseFor(role);
     private static PlayerRole OtherRole(PlayerRole role) => role == PlayerRole.Controller ? PlayerRole.KeyboardMouse : PlayerRole.Controller;
 
     // ---------------------------------------------------------------

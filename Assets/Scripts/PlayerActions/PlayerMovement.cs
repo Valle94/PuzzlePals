@@ -58,6 +58,15 @@ public class PlayerMovement : NetworkBehaviour
     // This is MY character: turn on my camera, input, crosshair and movement
     private void SetupLocalPlayer()
     {
+        // Move to this character's spawn point. The owner does this itself because it controls
+        // its own position (owner-authoritative NetworkTransform), and the CharacterController
+        // has to be switched off for the move to stick.
+        if (Multiplayer.Instance != null)
+        {
+            Pose spawn = Multiplayer.Instance.GetSpawnPose(Role);
+            Teleport(spawn.position, spawn.rotation);
+        }
+
         if (camera != null)
         {
             camera.enabled = true;

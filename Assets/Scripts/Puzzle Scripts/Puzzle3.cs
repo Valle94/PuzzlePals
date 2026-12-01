@@ -45,6 +45,11 @@ public class Puzzle3 : NetworkPuzzleBase
     private enum State { WaitingToStart, PlayingSequence, WaitingForPlayer, Failed, Completed }
     private State currentState = State.WaitingToStart;   // only used by the host when online
 
+    // MULTIPLAYER: Player 2's canvas only opens on Player 2's computer, so the Ready button
+    // (which is on Player 1's canvas) can't check it directly. Player 2's computer reports
+    // whether they have the puzzle open, and everyone can read it.
+    private readonly NetworkVariable<bool> playerTwoWatching = new NetworkVariable<bool>(false);
+
     protected override Canvas PlayerOneCanvas => playerMKCanvas;
     protected override Canvas PlayerTwoCanvas => playerCCanvas;
 
@@ -67,6 +72,7 @@ public class Puzzle3 : NetworkPuzzleBase
         else if (player.CompareTag("Player2"))
         {
             playerCCanvas.enabled = true;
+            SetPlayerTwoWatching(true);
         }
     }
 
@@ -80,8 +86,44 @@ public class Puzzle3 : NetworkPuzzleBase
         else if (player.CompareTag("Player2"))
         {
             playerCCanvas.GetComponent<Canvas>().enabled = (false);
+            SetPlayerTwoWatching(false);
         }
     }
+
+    // Online: tells the host whether Player 2 has the puzzle open
+    private void SetPlayerTwoWatching(bool watching)
+    {
+        if (!IsSpawned)
+        {
+            WarnIfNotSynced();
+            return;
+        }
+
+        Debug.Log($"Puzzle 3: telling the host Player 2 watching = {watching}");
+        if (IsServer) { playerTwoWatching.Value = watching; }
+        else { SetPlayerTwoWatchingRpc(watching); }
+    }
+
+    [Rpc(SendTo.Server)]
+    private void SetPlayerTwoWatchingRpc(bool watching)
+    {
+        Debug.Log($"Puzzle 3 (host): Player 2 watching = {watching}");
+        playerTwoWatching.Value = watching;
+    }
+
+    // If we're in an online game but this puzzle isn't networked here, the two computers
+    // couldn't match up the puzzle objects in the scene.
+    private void WarnIfNotSynced()
+    {
+        if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening)
+        {
+            Debug.LogError("Puzzle 3 is NOT networked on this computer even though we're online. " +
+                "Both computers must run the exact same version of the game (same code + same saved scene).");
+        }
+    }
+
+    // Offline: Player 2's canvas is on this computer. Online: use what Player 2's computer reported.
+    private bool IsPlayerTwoWatching => IsSpawned ? playerTwoWatching.Value : playerCCanvas.enabled;
 
     // ---------------------------------------------------------------
     // Player input (runs on the computer where the button was clicked)
@@ -89,7 +131,13 @@ public class Puzzle3 : NetworkPuzzleBase
 
     public void ReadyButtonClicked()
     {
-        if (playerCCanvas.GetComponent<Canvas>().enabled == (false)) { return; }
+        if (!IsSpawned) { WarnIfNotSynced(); }
+
+        if (!IsPlayerTwoWatching)
+        {
+            Debug.Log("Puzzle 3: Player 2 needs to open the puzzle before you can start.");
+            return;
+        }
 
         if (HasPuzzleAuthority) { StartGame(); }
         else { RequestStartRpc(); }

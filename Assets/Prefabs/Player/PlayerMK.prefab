@@ -189,7 +189,7 @@ GameObject:
   - component: {fileID: 3513668189936586909}
   - component: {fileID: 2925893133035219301}
   - component: {fileID: 4994155037679938503}
-  m_Layer: 1
+  m_Layer: 6
   m_Name: ChairlienModel
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -470,16 +470,16 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 216711222
-  InScenePlacedSourceGlobalObjectIdHash: 0
+  GlobalObjectIdHash: 3534254886
+  InScenePlacedSourceGlobalObjectIdHash: 216711222
   m_InScenePlacedDisabledByDefault: 0
   DeferredDespawnTick: 0
   Ownership: 1
   AlwaysReplicateAsRoot: 0
   SynchronizeTransform: 1
-  m_InScenePlaced: 0
+  m_InScenePlaced: 1
   ActiveSceneSynchronization: 0
-  SceneMigrationSynchronization: 1
+  SceneMigrationSynchronization: 0
   SpawnWithObservers: 1
   DontDestroyWithOwner: 0
   AutoObjectParentSync: 1
@@ -734,7 +734,7 @@ Camera:
   m_Depth: 0
   m_CullingMask:
     serializedVersion: 2
-    m_Bits: 53
+    m_Bits: 183
   m_RenderingPath: -1
   m_TargetTexture: {fileID: 0}
   m_TargetDisplay: 0

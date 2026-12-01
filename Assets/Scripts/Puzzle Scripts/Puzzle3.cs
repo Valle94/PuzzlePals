@@ -2,11 +2,16 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using TMPro;
+using Unity.Netcode;
 using Unity.VisualScripting;
 using UnityEngine;
 using UnityEngine.UI;
 
-public class Puzzle3 : MonoBehaviour
+// MULTIPLAYER NOTE:
+// Player 2 (controller) watches the sequence on their computer, Player 1 (keyboard) clicks it
+// back on theirs. So the HOST runs the game logic, and every "something changed on screen"
+// moment goes through a Show...() method that updates both computers.
+public class Puzzle3 : NetworkPuzzleBase
 {
     [Header("Interface")]
     [SerializeField] Canvas playerMKCanvas;
@@ -38,7 +43,10 @@ public class Puzzle3 : MonoBehaviour
     private List<int> userSequence = new List<int>();
 
     private enum State { WaitingToStart, PlayingSequence, WaitingForPlayer, Failed, Completed }
-    private State currentState = State.WaitingToStart;
+    private State currentState = State.WaitingToStart;   // only used by the host when online
+
+    protected override Canvas PlayerOneCanvas => playerMKCanvas;
+    protected override Canvas PlayerTwoCanvas => playerCCanvas;
 
     void Start()
     {
@@ -75,11 +83,44 @@ public class Puzzle3 : MonoBehaviour
         }
     }
 
+    // ---------------------------------------------------------------
+    // Player input (runs on the computer where the button was clicked)
+    // ---------------------------------------------------------------
+
     public void ReadyButtonClicked()
     {
         if (playerCCanvas.GetComponent<Canvas>().enabled == (false)) { return; }
-        readyButton.enabled = false;
-        readyButton.GetComponentInChildren<TextMeshProUGUI>().text = "Begin!";
+
+        if (HasPuzzleAuthority) { StartGame(); }
+        else { RequestStartRpc(); }
+    }
+
+    // This is hooked up to each button in the editor
+    public void OnPlayerClickButton(int index)
+    {
+        if (HasPuzzleAuthority) { HandlePlayerClick(index); }
+        else { PlayerClickRpc(index); }
+    }
+
+    [Rpc(SendTo.Server)]
+    private void RequestStartRpc() => StartGame();
+
+    [Rpc(SendTo.Server)]
+    private void PlayerClickRpc(int index) => HandlePlayerClick(index);
+
+    [Rpc(SendTo.Server)]
+    private void RequestResetRpc() => ResetPuzzle();
+
+    // ---------------------------------------------------------------
+    // Game logic (host only when online)
+    // ---------------------------------------------------------------
+
+    private void StartGame()
+    {
+        if (currentState != State.WaitingToStart) { return; }   // already running
+
+        currentState = State.PlayingSequence;
+        ShowReadyButton(false, "Begin!");
         StartCoroutine(RunSimonGame());
     }
 
@@ -92,10 +133,7 @@ public class Puzzle3 : MonoBehaviour
         {
             userSequence.Clear();
 
-            foreach (TextMeshProUGUI text in progressTexts)
-            {
-                text.text = $"Current Stage: {currentLength} / {maxSequenceLength}";
-            }
+            ShowStage(currentLength);
 
             // Play the sequence for the current round length
             yield return StartCoroutine(PlaySequenceRoutine(currentLength));
@@ -106,9 +144,7 @@ public class Puzzle3 : MonoBehaviour
             if (currentState == State.Failed)
             {
                 Debug.Log("Game Over! You entered the wrong sequence.");
-                SetButtonsInteractable(false);
-                leftAudio.PlayOneShot(failSound, 0.4f);
-                rightAudio.PlayOneShot(failSound, 0.4f);
+                ShowFailed();
 
                 ResetPuzzle();
             }
@@ -124,8 +160,12 @@ public class Puzzle3 : MonoBehaviour
     private void CompletePuzzle()
     {
         Debug.Log("Puzzle Completed Successfully!");
-        readyButton.enabled = false;
-        readyButton.GetComponentInChildren<TextMeshProUGUI>().text = "Well Done!";
+        ShowReadyButton(false, "Well Done!");
+        ReportSolved();   // unlocks the door on every computer
+    }
+
+    protected override void OnSolved()
+    {
         levelExit.UnlockDoor();
     }
 
@@ -135,7 +175,7 @@ public class Puzzle3 : MonoBehaviour
         Debug.Log($"--- Round Length: {length} ---");
 
         // Disable buttons while computer is playing
-        SetButtonsInteractable(false);
+        ShowButtonsInteractable(false);
 
         yield return new WaitForSeconds(2.0f);
 
@@ -143,42 +183,15 @@ public class Puzzle3 : MonoBehaviour
         {
             int btnIndex = masterSequence[i];
 
-            // Flash the button (Visual/Audio cue)
-            yield return StartCoroutine(FlashButtonRoutine(btnIndex));
+            // Flash the button on Player 2's side (Visual/Audio cue)
+            ShowFlash(btnIndex, true);
+            yield return new WaitForSeconds(flashDuration);
 
             yield return new WaitForSeconds(delayBetweenFlashes);
         }
 
         // Re-enable buttons for the player's turn
-        SetButtonsInteractable(true);
-    }
-
-    IEnumerator FlashButtonRoutine(int index)
-    {
-        // If the computer is playing the sequence, adjust Player2 buttons
-        if (currentState == State.PlayingSequence)
-        {
-            Image image = playerTwoButtons[index].GetComponent<Image>();
-            image.sprite = litImages[index];
-
-            rightAudio.PlayOneShot(buttonSounds[index], 1.5f);
-
-            yield return new WaitForSeconds(flashDuration);
-
-            image.sprite = darkImages[index];
-        }
-        // If the Player1 is clicking the buttons, adjust Player1 buttons
-        else if (currentState == State.WaitingForPlayer)
-        {
-            Image image = playerOneButtons[index].GetComponent<Image>();
-            image.sprite = litImages[index];
-
-            leftAudio.PlayOneShot(buttonSounds[index], 1.5f);
-
-            yield return new WaitForSeconds(flashDuration);
-
-            image.sprite = darkImages[index];
-        }
+        ShowButtonsInteractable(true);
     }
 
     IEnumerator GetPlayerResponseRoutine(int length)
@@ -187,7 +200,7 @@ public class Puzzle3 : MonoBehaviour
         Debug.Log("Waiting for player input...");
 
         // We wait until the user has entered enough inputs for this round length
-        // The actual validation happens live inside OnPlayerClickButton()
+        // The actual validation happens live inside HandlePlayerClick()
         yield return new WaitUntil(() => userSequence.Count == length || currentState == State.Failed);
 
         if (currentState == State.Failed)
@@ -197,13 +210,12 @@ public class Puzzle3 : MonoBehaviour
         }
     }
 
-    // This is hooked up to each button in the editor
-    public void OnPlayerClickButton(int index)
+    private void HandlePlayerClick(int index)
     {
         if (currentState != State.WaitingForPlayer) return;
 
         userSequence.Add(index);
-        StartCoroutine(FlashButtonRoutine(index)); // Give immediate feedback on click
+        ShowFlash(index, false); // Give immediate feedback on click (Player 1's side)
 
         int currentIndex = userSequence.Count - 1;
 
@@ -211,13 +223,76 @@ public class Puzzle3 : MonoBehaviour
         if (userSequence[currentIndex] != masterSequence[currentIndex])
         {
             currentState = State.Failed;
-            SetButtonsInteractable(false);
+            ShowButtonsInteractable(false);
         }
         else
         {
             Debug.Log($"Correct step! Clicked {index}, expected {masterSequence[currentIndex]} ({userSequence.Count} so far)");
         }
     }
+
+    public void ResetPuzzle()
+    {
+        // Online, only the host resets; everyone else asks the host to do it
+        if (!HasPuzzleAuthority) { RequestResetRpc(); return; }
+
+        // Stop any running coroutines just in case
+        StopAllCoroutines();
+
+        currentState = State.WaitingToStart;
+        userSequence.Clear();
+
+        ShowReset();
+    }
+
+    void GenerateMasterSequence()
+    {
+        masterSequence.Clear();
+        for (int i = 0; i < maxSequenceLength; i++)
+        {
+            masterSequence.Add(Random.Range(0, playerOneButtons.Length));
+        }
+        Debug.Log($"Master Sequence Generated: {string.Join(", ", masterSequence)}");
+    }
+
+    // ---------------------------------------------------------------
+    // Visuals: Show...() updates this computer offline, or both computers online
+    // ---------------------------------------------------------------
+
+    private void ShowFlash(int index, bool playerTwoSide)
+    {
+        if (IsNetworked) { FlashRpc(index, playerTwoSide); }
+        else { StartCoroutine(FlashButtonRoutine(index, playerTwoSide)); }
+    }
+
+    [Rpc(SendTo.ClientsAndHost)]
+    private void FlashRpc(int index, bool playerTwoSide) => StartCoroutine(FlashButtonRoutine(index, playerTwoSide));
+
+    IEnumerator FlashButtonRoutine(int index, bool playerTwoSide)
+    {
+        // The computer playing the sequence lights Player2 buttons,
+        // Player1 clicking lights Player1 buttons
+        Button[] buttons = playerTwoSide ? playerTwoButtons : playerOneButtons;
+        AudioSource audioSource = playerTwoSide ? rightAudio : leftAudio;
+
+        Image image = buttons[index].GetComponent<Image>();
+        image.sprite = litImages[index];
+
+        audioSource.PlayOneShot(buttonSounds[index], 1.5f);
+
+        yield return new WaitForSeconds(flashDuration);
+
+        image.sprite = darkImages[index];
+    }
+
+    private void ShowButtonsInteractable(bool state)
+    {
+        if (IsNetworked) { ButtonsInteractableRpc(state); }
+        else { SetButtonsInteractable(state); }
+    }
+
+    [Rpc(SendTo.ClientsAndHost)]
+    private void ButtonsInteractableRpc(bool state) => SetButtonsInteractable(state);
 
     private void SetButtonsInteractable(bool state)
     {
@@ -227,10 +302,68 @@ public class Puzzle3 : MonoBehaviour
         }
     }
 
-    public void ResetPuzzle()
+    private void ShowStage(int currentLength)
     {
-        // Stop any running coroutines just in case
-        StopAllCoroutines();
+        if (IsNetworked) { StageRpc(currentLength); }
+        else { ApplyStage(currentLength); }
+    }
+
+    [Rpc(SendTo.ClientsAndHost)]
+    private void StageRpc(int currentLength) => ApplyStage(currentLength);
+
+    private void ApplyStage(int currentLength)
+    {
+        foreach (TextMeshProUGUI text in progressTexts)
+        {
+            text.text = $"Current Stage: {currentLength} / {maxSequenceLength}";
+        }
+    }
+
+    private void ShowReadyButton(bool buttonEnabled, string label)
+    {
+        if (IsNetworked) { ReadyButtonRpc(buttonEnabled, label); }
+        else { ApplyReadyButton(buttonEnabled, label); }
+    }
+
+    [Rpc(SendTo.ClientsAndHost)]
+    private void ReadyButtonRpc(bool buttonEnabled, string label) => ApplyReadyButton(buttonEnabled, label);
+
+    private void ApplyReadyButton(bool buttonEnabled, string label)
+    {
+        readyButton.enabled = buttonEnabled;
+        readyButton.GetComponentInChildren<TextMeshProUGUI>().text = label;
+    }
+
+    private void ShowFailed()
+    {
+        if (IsNetworked) { FailedRpc(); }
+        else { ApplyFailed(); }
+    }
+
+    [Rpc(SendTo.ClientsAndHost)]
+    private void FailedRpc() => ApplyFailed();
+
+    private void ApplyFailed()
+    {
+        SetButtonsInteractable(false);
+        leftAudio.PlayOneShot(failSound, 0.4f);
+        rightAudio.PlayOneShot(failSound, 0.4f);
+    }
+
+    private void ShowReset()
+    {
+        if (IsNetworked) { ResetRpc(); }
+        else { ApplyReset(); }
+    }
+
+    [Rpc(SendTo.ClientsAndHost)]
+    private void ResetRpc() => ApplyReset();
+
+    private void ApplyReset()
+    {
+        // The host already stopped its coroutines in ResetPuzzle(). Other computers
+        // stop any button flashes that are still playing.
+        if (IsNetworked && !IsServer) { StopAllCoroutines(); }
 
         for (int i = 0; i < playerOneButtons.Length; i++)
         {
@@ -243,21 +376,8 @@ public class Puzzle3 : MonoBehaviour
                 text.text = string.Empty;
             }
 
-        currentState = State.WaitingToStart;
-        userSequence.Clear();
-
         readyButton.enabled = true;
         readyButton.GetComponentInChildren<TextMeshProUGUI>().text = "Ready?";
-    }
-
-    void GenerateMasterSequence()
-    {
-        masterSequence.Clear();
-        for (int i = 0; i < maxSequenceLength; i++)
-        {
-            masterSequence.Add(Random.Range(0, playerOneButtons.Length));
-        }
-        Debug.Log($"Master Sequence Generated: {string.Join(", ", masterSequence)}");
     }
 
 }

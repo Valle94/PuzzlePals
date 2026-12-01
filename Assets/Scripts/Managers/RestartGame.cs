@@ -7,6 +7,7 @@ using UnityEngine.SceneManagement;
 public class RestartGame : MonoBehaviour
 {
     [Header("End Room Text")]
+    [SerializeField] TimerManager timerManager;
     [SerializeField] TextMeshPro endRoomText;
     [TextArea]
     [SerializeField] string endRoomMessage = "Congratulations! You finished the game!\nClick here to restart.";
@@ -48,6 +49,7 @@ public class RestartGame : MonoBehaviour
 
     public void SetEndText()
     {
-        endRoomText.text = endRoomMessage;
+        //endRoomText.text = endRoomMessage;
+        endRoomText.text = $"Congratulations! You finished the game!\nYour time was: {timerManager.GetTimerAsString()}\nClick here to restart.";
     }
 }

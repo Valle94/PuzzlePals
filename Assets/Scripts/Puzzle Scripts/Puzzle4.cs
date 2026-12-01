@@ -14,6 +14,8 @@ public class Puzzle4 : NetworkPuzzleBase
     [Header("Interface")]
     [SerializeField] Canvas playerMKCanvas;   // Player 1 (guesser) canvas
     [SerializeField] Canvas playerCCanvas;    // Player 2 (color observer) canvas
+    [SerializeField] TimerManager timerManager;
+    [SerializeField] AudioManager audioManager;
 
     [Header("Puzzle Params")]
     [SerializeField] private int maxGuesses = 6;
@@ -143,7 +145,7 @@ public class Puzzle4 : NetworkPuzzleBase
         if (!validGuesses.Contains(guess))
         {
             Debug.Log("Not a valid word.");
-            leftAudio.PlayOneShot(failSound, 0.2f);
+            leftAudio.PlayOneShot(failSound, 0.4f * audioManager.GetSFXVolume());
             return;
         }
 
@@ -208,6 +210,10 @@ public class Puzzle4 : NetworkPuzzleBase
         {
             //comment
             currentState = State.Won;
+            UpdateRemainingUI();          // NEW
+            rightAudio.PlayOneShot(successSound, 0.3f * audioManager.GetSFXVolume());
+            levelExit.UnlockDoor();
+            timerManager.SetTimingEnabled(false);
             ShowWon(currentRow);
             ReportSolved();   // unlocks the door on every computer
             yield break;
@@ -220,6 +226,14 @@ public class Puzzle4 : NetworkPuzzleBase
         {
             currentState = State.Lost;
             Debug.Log($"Out of guesses. The word was {masterWord}.");
+            leftAudio.PlayOneShot(failSound, 0.2f * audioManager.GetSFXVolume());
+            rightAudio.PlayOneShot(failSound, 0.2f * audioManager.GetSFXVolume());
+            submitButton.GetComponentInChildren<TextMeshProUGUI>().text = "Retry";
+            SetInputInteractable(true);
+            if (guessInput.placeholder is TMP_Text placeholderText)
+            {
+                placeholderText.text = $"The word was {masterWord}";
+            }
             ShowLost(currentRow, masterWord);
             yield break;
         }

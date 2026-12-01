@@ -19,6 +19,7 @@ public class Puzzle3 : NetworkPuzzleBase
     [SerializeField] TextMeshProUGUI[] progressTexts;
     [SerializeField] Sprite[] darkImages;
     [SerializeField] Sprite[] litImages;
+    [SerializeField] AudioManager audioManager;
 
     [Header("Puzzle Params")]
     [SerializeField] private int maxSequenceLength = 5;
@@ -192,6 +193,9 @@ public class Puzzle3 : NetworkPuzzleBase
             if (currentState == State.Failed)
             {
                 Debug.Log("Game Over! You entered the wrong sequence.");
+                SetButtonsInteractable(false);
+                leftAudio.PlayOneShot(failSound, 0.4f * audioManager.GetSFXVolume());
+                rightAudio.PlayOneShot(failSound, 0.4f * audioManager.GetSFXVolume());
                 ShowFailed();
 
                 ResetPuzzle();
@@ -239,6 +243,35 @@ public class Puzzle3 : NetworkPuzzleBase
         }
 
         // Re-enable buttons for the player's turn
+        SetButtonsInteractable(true);
+    }
+
+    IEnumerator FlashButtonRoutine(int index)
+    {
+        // If the computer is playing the sequence, adjust Player2 buttons
+        if (currentState == State.PlayingSequence)
+        {
+            Image image = playerTwoButtons[index].GetComponent<Image>();
+            image.sprite = litImages[index];
+
+            rightAudio.PlayOneShot(buttonSounds[index], 1.5f * audioManager.GetSFXVolume());
+
+            yield return new WaitForSeconds(flashDuration);
+
+            image.sprite = darkImages[index];
+        }
+        // If the Player1 is clicking the buttons, adjust Player1 buttons
+        else if (currentState == State.WaitingForPlayer)
+        {
+            Image image = playerOneButtons[index].GetComponent<Image>();
+            image.sprite = litImages[index];
+
+            leftAudio.PlayOneShot(buttonSounds[index], 1.5f * audioManager.GetSFXVolume());
+
+            yield return new WaitForSeconds(flashDuration);
+
+            image.sprite = darkImages[index];
+        }
         ShowButtonsInteractable(true);
     }
 

@@ -114,6 +114,12 @@ public class PuzzleOne : NetworkPuzzleBase
         {
             playerCCanvas.enabled = true;
         }
+
+        TimerManager tm = FindAnyObjectByType<TimerManager>();
+        if (tm)
+        {
+            tm.SetTimingEnabled(true);
+        }
     }
 
     //When the player closes the puzzle the UI closes too

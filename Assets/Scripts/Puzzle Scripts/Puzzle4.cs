@@ -93,6 +93,12 @@ public class Puzzle4 : NetworkPuzzleBase
         {
             playerCCanvas.GetComponent<Canvas>().enabled = true;
         }
+
+        TimerManager tm = FindAnyObjectByType<TimerManager>();
+        if (tm)
+        {
+            tm.SetTimingEnabled(true);
+        }
     }
 
     public void OnClose(GameObject player)

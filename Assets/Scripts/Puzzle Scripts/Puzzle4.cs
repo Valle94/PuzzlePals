@@ -108,9 +108,13 @@ public class Puzzle4 : NetworkPuzzleBase
 
     public void OnClose(GameObject player)
     {
-        ResetPuzzle();
         if (player.CompareTag("Player1"))
+        {
+            // Only the guesser (Player 1) leaving ends the round. Player 2 can close and
+            // reopen the colors view without wiping Player 1's guesses.
+            ResetPuzzle();
             playerMKCanvas.GetComponent<Canvas>().enabled = false;
+        }
         else if (player.CompareTag("Player2"))
             playerCCanvas.GetComponent<Canvas>().enabled = false;
     }

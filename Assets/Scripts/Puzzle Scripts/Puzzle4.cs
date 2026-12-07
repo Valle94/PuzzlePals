@@ -76,6 +76,11 @@ public class Puzzle4 : NetworkPuzzleBase
             placeholderText.text = $"Enter guess...";
         }
         submitButton.GetComponentInChildren<TextMeshProUGUI>().text = "Submit";
+
+        // Pressing Enter in the text box (or "Done" on the controller's on-screen keyboard)
+        // does the same thing as clicking the Submit button
+        guessInput.onSubmit.AddListener(HandleGuessInputSubmit);
+
         SetInputInteractable(false);
         LoadWordLists();
         ClearAllTiles();
@@ -128,6 +133,8 @@ public class Puzzle4 : NetworkPuzzleBase
 
     [Rpc(SendTo.Server)]
     private void RequestResetRpc() => ResetPuzzle();
+
+    private void HandleGuessInputSubmit(string text) => OnButtonPressed();
 
     public void OnButtonPressed()
     {

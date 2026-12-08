@@ -8,13 +8,22 @@ using Unity.Services.Authentication;
 using Unity.Services.Core;
 using Unity.Services.Multiplayer;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
+using UnityEngine.Serialization;
 
-// Which character a player controls.
+// Which character (puzzle side) a player is. Decided by who hosts and who joins.
 public enum PlayerRole : byte
 {
-    KeyboardMouse = 0,   // PlayerMK prefab, tagged "Player1"
-    Controller = 1       // PlayerC prefab,  tagged "Player2"
+    Player1 = 0,   // the HOST - tagged "Player1"
+    Player2 = 1    // the player who JOINS - tagged "Player2"
+}
+
+// Which device a player uses. Only changes that player's PlayerInput, nothing else.
+public enum InputDeviceChoice : byte
+{
+    KeyboardMouse = 0,
+    Controller = 1
 }
 
 // Runs the online side of PuzzlePals.
@@ -24,23 +33,35 @@ public enum PlayerRole : byte
 // - Host Game: creates a game through Unity Relay and shows a join code
 //   (works across different houses/networks, no port forwarding needed).
 // - Join Game: the other player types that join code.
-// - Each player picks Keyboard & Mouse or Controller before connecting. The host
-//   spawns the matching character (PlayerMK or PlayerC). If both pick the same one,
-//   the second player gets the other character.
+// - The host is ALWAYS Player 1 and the player who joins is ALWAYS Player 2.
+// - Each player picks Keyboard & Mouse or Controller. That only swaps the input actions
+//   on their own character; it never changes which player they are.
 // - Only 2 players can join.
 public class Multiplayer : MonoBehaviour
 {
     public static Multiplayer Instance { get; private set; }
 
     [Header("Characters")]
-    [Tooltip("PlayerMK prefab (keyboard & mouse, tag Player1)")]
-    [SerializeField] private GameObject keyboardMousePlayerPrefab;
-    [Tooltip("PlayerC prefab (controller, tag Player2)")]
-    [SerializeField] private GameObject controllerPlayerPrefab;
+    [Tooltip("Player 1 prefab (the host, tag Player1)")]
+    [FormerlySerializedAs("keyboardMousePlayerPrefab")]
+    [SerializeField] private GameObject player1Prefab;
+    [Tooltip("Player 2 prefab (the joining player, tag Player2)")]
+    [FormerlySerializedAs("controllerPlayerPrefab")]
+    [SerializeField] private GameObject player2Prefab;
 
     [Header("Spawn Points (optional, use empty GameObjects)")]
-    [SerializeField] private Transform keyboardMouseSpawnPoint;
-    [SerializeField] private Transform controllerSpawnPoint;
+    [FormerlySerializedAs("keyboardMouseSpawnPoint")]
+    [SerializeField] private Transform player1SpawnPoint;
+    [FormerlySerializedAs("controllerSpawnPoint")]
+    [SerializeField] private Transform player2SpawnPoint;
+
+    [Header("Input Actions (optional)")]
+    [Tooltip("Actions used when a player picks Keyboard & Mouse (MouseAndKeyboard.inputactions).\nIf empty, the Player 1 prefab's PlayerInput actions are used.")]
+    [SerializeField] private InputActionAsset keyboardMouseActions;
+    [Tooltip("Actions used when a player picks Controller (Controller.inputactions).\nIf empty, the Player 2 prefab's PlayerInput actions are used.")]
+    [SerializeField] private InputActionAsset controllerActions;
+    [SerializeField] private string keyboardMouseControlScheme = "Keyboard&Mouse";
+    [SerializeField] private string controllerControlScheme = "Gamepad";
 
     [Header("Connection")]
     [Tooltip("ON: join with a code through Unity Relay (works over the internet).\nOFF: join by typing the host's IP address (same Wi-Fi/LAN only).")]
@@ -53,7 +74,7 @@ public class Multiplayer : MonoBehaviour
     [SerializeField] private bool showConnectionMenu = true;
 
     // ---- Public info other scripts / UI can read ----
-    public PlayerRole PreferredRole { get; set; } = PlayerRole.KeyboardMouse;
+    public InputDeviceChoice ChosenInput { get; set; } = InputDeviceChoice.KeyboardMouse;
     public PlayerRole LocalRole { get; private set; }
     public PlayerMovement LocalPlayer { get; private set; }
     public string JoinCode { get; private set; } = "";
@@ -70,8 +91,8 @@ public class Multiplayer : MonoBehaviour
     private UnityTransport transport;
     private ISession session;
     private readonly Dictionary<ulong, PlayerRole> assignedRoles = new Dictionary<ulong, PlayerRole>();
-    private Pose keyboardMouseSpawnPose;
-    private Pose controllerSpawnPose;
+    private Pose player1SpawnPose;
+    private Pose player2SpawnPose;
     private bool leaving = false;
     private bool restartInProgress = false;
 
@@ -96,11 +117,16 @@ public class Multiplayer : MonoBehaviour
         DontDestroyOnLoad(gameObject);
 
         // Remember spawn spots now, the spawn point objects get destroyed when the scene reloads
-        keyboardMouseSpawnPose = MakePose(keyboardMouseSpawnPoint, transform.position + Vector3.left * 1.5f);
-        controllerSpawnPose = MakePose(controllerSpawnPoint, transform.position + Vector3.right * 1.5f);
+        player1SpawnPose = MakePose(player1SpawnPoint, transform.position + Vector3.left * 1.5f);
+        player2SpawnPose = MakePose(player2SpawnPoint, transform.position + Vector3.right * 1.5f);
 
-        if (keyboardMouseSpawnPoint == null) { Debug.LogWarning("[Multiplayer] 'Keyboard Mouse Spawn Point' is empty, PlayerMK will spawn next to the NetworkManager."); }
-        if (controllerSpawnPoint == null) { Debug.LogWarning("[Multiplayer] 'Controller Spawn Point' is empty, PlayerC will spawn next to the NetworkManager."); }
+        if (player1SpawnPoint == null) { Debug.LogWarning("[Multiplayer] 'Player 1 Spawn Point' is empty, Player 1 will spawn next to the NetworkManager."); }
+        if (player2SpawnPoint == null) { Debug.LogWarning("[Multiplayer] 'Player 2 Spawn Point' is empty, Player 2 will spawn next to the NetworkManager."); }
+
+        // Default the input actions to whatever each prefab was set up with
+        // (Player 1 prefab = keyboard & mouse actions, Player 2 prefab = controller actions)
+        if (keyboardMouseActions == null) { keyboardMouseActions = ActionsOn(player1Prefab); }
+        if (controllerActions == null) { controllerActions = ActionsOn(player2Prefab); }
 
         ipInput = directIpAddress;
     }
@@ -119,10 +145,10 @@ public class Multiplayer : MonoBehaviour
         }
         transport = net.GetComponent<UnityTransport>();
 
-        RegisterPlayerPrefab(keyboardMousePlayerPrefab, "Keyboard Mouse Player Prefab (PlayerMK)");
-        RegisterPlayerPrefab(controllerPlayerPrefab, "Controller Player Prefab (PlayerC)");
+        RegisterPlayerPrefab(player1Prefab, "Player 1 Prefab");
+        RegisterPlayerPrefab(player2Prefab, "Player 2 Prefab");
 
-        // We pick which character each player gets, so we approve connections ourselves
+        // We pick which character each player gets (host = Player 1, joiner = Player 2), so we approve connections ourselves
         net.NetworkConfig.ConnectionApproval = true;
         net.ConnectionApprovalCallback = ApproveConnection;
         net.OnClientDisconnectCallback += HandleClientDisconnected;
@@ -170,18 +196,64 @@ public class Multiplayer : MonoBehaviour
         return point != null ? new Pose(point.position, point.rotation) : new Pose(fallbackPosition, Quaternion.identity);
     }
 
-    private GameObject PrefabFor(PlayerRole role) => role == PlayerRole.Controller ? controllerPlayerPrefab : keyboardMousePlayerPrefab;
-    private Pose SpawnPoseFor(PlayerRole role) => role == PlayerRole.Controller ? controllerSpawnPose : keyboardMouseSpawnPose;
+    private static InputActionAsset ActionsOn(GameObject prefab)
+    {
+        PlayerInput input = prefab != null ? prefab.GetComponent<PlayerInput>() : null;
+        return input != null ? input.actions : null;
+    }
+
+    private GameObject PrefabFor(PlayerRole role) => role == PlayerRole.Player2 ? player2Prefab : player1Prefab;
+    private Pose SpawnPoseFor(PlayerRole role) => role == PlayerRole.Player2 ? player2SpawnPose : player1SpawnPose;
     public Pose GetSpawnPose(PlayerRole role) => SpawnPoseFor(role);
-    private static PlayerRole OtherRole(PlayerRole role) => role == PlayerRole.Controller ? PlayerRole.KeyboardMouse : PlayerRole.Controller;
 
     // ---------------------------------------------------------------
     // Host / Join / Leave  (hook UI buttons to these)
     // ---------------------------------------------------------------
 
-    // UI helpers for buttons/toggles
-    public void ChooseKeyboardMouse() => PreferredRole = PlayerRole.KeyboardMouse;
-    public void ChooseController() => PreferredRole = PlayerRole.Controller;
+    // UI helpers for buttons/toggles. These only pick the input device, not Player 1 / Player 2.
+    public void ChooseKeyboardMouse() => ChooseInput(InputDeviceChoice.KeyboardMouse);
+    public void ChooseController() => ChooseInput(InputDeviceChoice.Controller);
+
+    private void ChooseInput(InputDeviceChoice choice)
+    {
+        // Always store it on the live copy, in case a button points at a stale one
+        Multiplayer target = Instance != null ? Instance : this;
+        target.ChosenInput = choice;
+        Debug.Log($"[Multiplayer] Input picked: {choice}");
+
+        // If we're already playing, switch the controls right away
+        if (target.LocalPlayer != null) { target.ApplyInputChoice(target.LocalPlayer.GetComponent<PlayerInput>()); }
+    }
+
+    // Swaps a player's input actions to match what they picked (Keyboard & Mouse or Controller).
+    // Called by PlayerMovement on the character that belongs to this computer.
+    public void ApplyInputChoice(PlayerInput input)
+    {
+        if (input == null) { return; }
+
+        bool controller = ChosenInput == InputDeviceChoice.Controller;
+        InputActionAsset actions = controller ? controllerActions : keyboardMouseActions;
+        string scheme = controller ? controllerControlScheme : keyboardMouseControlScheme;
+
+        if (actions == null)
+        {
+            Debug.LogWarning($"[Multiplayer] No input actions set for {ChosenInput}. Fill in 'Input Actions' on the Multiplayer component.");
+            return;
+        }
+
+        // Turn the PlayerInput off while swapping so it re-pairs devices for the new actions
+        bool wasEnabled = input.enabled;
+        input.enabled = false;
+        input.actions = actions;
+        input.defaultControlScheme = scheme;
+        input.defaultActionMap = "Player";
+        // Stay on the device the player picked (stops the gamepad cursor or a stray
+        // keyboard press from switching a controller player over to keyboard controls)
+        input.neverAutoSwitchControlSchemes = true;
+        input.enabled = wasEnabled;
+
+        Debug.Log($"[Multiplayer] Using {ChosenInput} controls ('{actions.name}', scheme {scheme}) on '{input.gameObject.name}'.");
+    }
     public void SetJoinCode(string code) => joinCodeInput = code;   // for a TMP_InputField "On Value Changed"
     public void JoinGameFromInput() => JoinGame(useRelay ? joinCodeInput : ipInput);
 
@@ -284,9 +356,10 @@ public class Multiplayer : MonoBehaviour
         JoinCode = "";
         assignedRoles.Clear();
 
-        // Tell the host which character we want (sent along with the connection request)
+        // The host decides Player 1 / Player 2 by itself, and the input choice stays on this
+        // computer, so nothing extra needs to be sent with the connection request.
         net.NetworkConfig.ConnectionApproval = true;
-        net.NetworkConfig.ConnectionData = new byte[] { (byte)PreferredRole };
+        net.NetworkConfig.ConnectionData = Array.Empty<byte>();
     }
 
     private async Task SignInAsync()
@@ -335,14 +408,16 @@ public class Multiplayer : MonoBehaviour
             return;
         }
 
-        PlayerRole wanted = PlayerRole.KeyboardMouse;
-        if (request.Payload != null && request.Payload.Length > 0 && request.Payload[0] <= (byte)PlayerRole.Controller)
-        {
-            wanted = (PlayerRole)request.Payload[0];
-        }
+        // The host is always Player 1, whoever joins is always Player 2
+        bool isHost = request.ClientNetworkId == NetworkManager.ServerClientId;
+        PlayerRole role = isHost ? PlayerRole.Player1 : PlayerRole.Player2;
 
-        // If that character is taken, give them the other one
-        PlayerRole role = assignedRoles.ContainsValue(wanted) ? OtherRole(wanted) : wanted;
+        if (assignedRoles.ContainsValue(role))
+        {
+            response.Approved = false;
+            response.Reason = $"{role} is already taken.";
+            return;
+        }
 
         GameObject prefab = PrefabFor(role);
         NetworkObject prefabNetworkObject = prefab != null ? prefab.GetComponent<NetworkObject>() : null;
@@ -364,7 +439,8 @@ public class Multiplayer : MonoBehaviour
         response.Rotation = spawn.rotation;
         response.Pending = false;
 
-        Debug.Log($"[Multiplayer] Client {request.ClientNetworkId} wanted {wanted}, gets {role}.");
+        string who = isHost ? "Host" : $"Client {request.ClientNetworkId}";
+        Debug.Log($"[Multiplayer] {who} is {role} (spawning '{prefab.name}').");
     }
 
     private void HandleClientDisconnected(ulong clientId)
@@ -428,7 +504,8 @@ public class Multiplayer : MonoBehaviour
         CursorManager cursor = FindAnyObjectByType<CursorManager>();
         if (cursor != null) { cursor.HideCursor(); }
 
-        string who = LocalRole == PlayerRole.Controller ? "Controller (Player 2)" : "Keyboard & Mouse (Player 1)";
+        string device = ChosenInput == InputDeviceChoice.Controller ? "Controller" : "Keyboard & Mouse";
+        string who = $"{(LocalRole == PlayerRole.Player2 ? "Player 2" : "Player 1")} ({device})";
         SetStatus(IsHost && !string.IsNullOrEmpty(JoinCode)
             ? $"Hosting! Join code: {JoinCode}  -  You are {who}"
             : $"Connected! You are {who}");
@@ -521,8 +598,8 @@ public class Multiplayer : MonoBehaviour
 
         GUILayout.Label("I'm playing with:");
         GUILayout.BeginHorizontal();
-        if (GUILayout.Toggle(PreferredRole == PlayerRole.KeyboardMouse, " Keyboard & Mouse", GUI.skin.button)) { PreferredRole = PlayerRole.KeyboardMouse; }
-        if (GUILayout.Toggle(PreferredRole == PlayerRole.Controller, " Controller", GUI.skin.button)) { PreferredRole = PlayerRole.Controller; }
+        if (GUILayout.Toggle(ChosenInput == InputDeviceChoice.KeyboardMouse, " Keyboard & Mouse", GUI.skin.button)) { ChosenInput = InputDeviceChoice.KeyboardMouse; }
+        if (GUILayout.Toggle(ChosenInput == InputDeviceChoice.Controller, " Controller", GUI.skin.button)) { ChosenInput = InputDeviceChoice.Controller; }
         GUILayout.EndHorizontal();
 
         GUILayout.Space(8);

@@ -14,8 +14,12 @@ public class PlayerMovement : NetworkBehaviour
     [SerializeField] float moveSpeed = 10f;
     [SerializeField] private float jumpHeight = 2f;
     [SerializeField] private float gravity = -9.81f;
-    [SerializeField] private float horizontalRotationSpeed = 15f;
-    [SerializeField] private float verticalRotationSpeed = 20f;
+
+    [Header("Look Sensitivity (picked by the device the player uses, not by the character)")]
+    [SerializeField] private float mouseHorizontalSpeed = 15f;
+    [SerializeField] private float mouseVerticalSpeed = 20f;
+    [SerializeField] private float controllerHorizontalSpeed = 100f;
+    [SerializeField] private float controllerVerticalSpeed = 150f;
 
     private Vector2 moveInput;
     private Vector2 lookInput;
@@ -26,8 +30,8 @@ public class PlayerMovement : NetworkBehaviour
 
     private PlayerInput playerInput;
 
-    // Which character this is, based on the prefab's tag (PlayerMK = Player1, PlayerC = Player2)
-    public PlayerRole Role => CompareTag("Player2") ? PlayerRole.Controller : PlayerRole.KeyboardMouse;
+    // Which character this is, based on the prefab's tag (host = Player1, joining player = Player2)
+    public PlayerRole Role => CompareTag("Player2") ? PlayerRole.Player2 : PlayerRole.Player1;
 
     // Awake runs before networking starts, so components are ready for OnNetworkSpawn
     void Awake()
@@ -85,6 +89,9 @@ public class PlayerMovement : NetworkBehaviour
 
         if (playerInput != null)
         {
+            // Use the controls this player picked (Keyboard & Mouse or Controller)
+            if (Multiplayer.Instance != null) { Multiplayer.Instance.ApplyInputChoice(playerInput); }
+
             playerInput.enabled = true;
             playerInput.SwitchCurrentActionMap("Player");
         }
@@ -158,15 +165,37 @@ public class PlayerMovement : NetworkBehaviour
         characterController.Move(moveDirection * Time.deltaTime); // Execute movement normalized by deltaTime
     }
 
+    // True if this player looks around with a controller stick instead of a mouse
+    private bool UsingController()
+    {
+        // Online: use what the player picked on the menu
+        if (IsSpawned && Multiplayer.Instance != null)
+        {
+            return Multiplayer.Instance.ChosenInput == InputDeviceChoice.Controller;
+        }
+
+        // Offline: go by the control scheme the PlayerInput is using
+        if (playerInput != null && !string.IsNullOrEmpty(playerInput.currentControlScheme))
+        {
+            return playerInput.currentControlScheme == "Gamepad" || playerInput.currentControlScheme == "Joystick";
+        }
+
+        return CompareTag("Player2");
+    }
+
     // This method handles horizontal and vertical rotation of the player and camera
     private void Rotate()
     {
+        bool controller = UsingController();
+        float horizontalSpeed = controller ? controllerHorizontalSpeed : mouseHorizontalSpeed;
+        float verticalSpeed = controller ? controllerVerticalSpeed : mouseVerticalSpeed;
+
         // Rotate the player around the y-axis (left/right)
-        float horizontalRotation = lookInput.x * horizontalRotationSpeed * Time.deltaTime;
+        float horizontalRotation = lookInput.x * horizontalSpeed * Time.deltaTime;
         transform.Rotate(0f, horizontalRotation, 0f);
 
         // Rotate just the camera around the x-axis (up/down)
-        float verticalRotation = -lookInput.y * verticalRotationSpeed * Time.deltaTime;
+        float verticalRotation = -lookInput.y * verticalSpeed * Time.deltaTime;
         cameraPitch += verticalRotation;
         cameraPitch = Mathf.Clamp(cameraPitch, -90f, 90f);
         camera.transform.localEulerAngles = new Vector3 (cameraPitch, 0f, 0f);

@@ -15,8 +15,8 @@ public abstract class NetworkPuzzleBase : NetworkBehaviour
     private bool solvedApplied = false;
 
     // Each puzzle tells the base class which canvas belongs to which player.
-    protected abstract Canvas PlayerOneCanvas { get; }   // Keyboard & Mouse player (Player1)
-    protected abstract Canvas PlayerTwoCanvas { get; }   // Controller player (Player2)
+    protected abstract Canvas PlayerOneCanvas { get; }   // Player1 (the host)
+    protected abstract Canvas PlayerTwoCanvas { get; }   // Player2 (the player who joins)
 
     // True while connected to a host/client game.
     protected bool IsNetworked => IsSpawned;

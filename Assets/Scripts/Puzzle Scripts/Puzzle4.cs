@@ -76,6 +76,11 @@ public class Puzzle4 : NetworkPuzzleBase
             placeholderText.text = $"Enter guess...";
         }
         submitButton.GetComponentInChildren<TextMeshProUGUI>().text = "Submit";
+
+        // Pressing Enter in the text box (or "Done" on the controller's on-screen keyboard)
+        // does the same thing as clicking the Submit button
+        guessInput.onSubmit.AddListener(HandleGuessInputSubmit);
+
         SetInputInteractable(false);
         LoadWordLists();
         ClearAllTiles();
@@ -103,9 +108,13 @@ public class Puzzle4 : NetworkPuzzleBase
 
     public void OnClose(GameObject player)
     {
-        ResetPuzzle();
         if (player.CompareTag("Player1"))
+        {
+            // Only the guesser (Player 1) leaving ends the round. Player 2 can close and
+            // reopen the colors view without wiping Player 1's guesses.
+            ResetPuzzle();
             playerMKCanvas.GetComponent<Canvas>().enabled = false;
+        }
         else if (player.CompareTag("Player2"))
             playerCCanvas.GetComponent<Canvas>().enabled = false;
     }
@@ -128,6 +137,8 @@ public class Puzzle4 : NetworkPuzzleBase
 
     [Rpc(SendTo.Server)]
     private void RequestResetRpc() => ResetPuzzle();
+
+    private void HandleGuessInputSubmit(string text) => OnButtonPressed();
 
     public void OnButtonPressed()
     {

@@ -19,6 +19,10 @@ public class PlayerInteraction : NetworkBehaviour
 
     private bool uiOpen = false;    // TEMP: Bool used for debugging purposes
 
+    // Closes the puzzle this player has open (set when a puzzle is opened). Only that one
+    // puzzle gets OnClose, so closing one puzzle never resets the others.
+    private System.Action closeOpenPuzzle;
+
     // Start is called once before the first execution of Update after the MonoBehaviour is created
     void Start()
     {
@@ -60,26 +64,31 @@ public class PlayerInteraction : NetworkBehaviour
                 cursorManager.ShowCursor();
 
                 Debug.Log(hit.transform.name);
+                closeOpenPuzzle = null;
                 switch (hit.collider.name)
                 {
                     case "Puzzle1":
                         PuzzleOne puzzle = hit.collider.GetComponent<PuzzleOne>();
                         puzzle.Interact(this.gameObject);
+                        closeOpenPuzzle = () => puzzle.OnClose(this.gameObject);
                         break;
 
                     case "Puzzle2":
                         Puzzle2 puzzle2 = hit.collider.GetComponent<Puzzle2>();
                         puzzle2.Interact(this.gameObject);
+                        closeOpenPuzzle = () => puzzle2.OnClose(this.gameObject);
                         break;
 
                     case "Puzzle3":
                         Puzzle3 puzzle3 = hit.collider.GetComponent<Puzzle3>();
                         puzzle3.Interact(this.gameObject);
+                        closeOpenPuzzle = () => puzzle3.OnClose(this.gameObject);
                         break;
 
                     case "Puzzle4":
                         Puzzle4 puzzle4 = hit.collider.GetComponent<Puzzle4>();
                         puzzle4.Interact(this.gameObject);
+                        closeOpenPuzzle = () => puzzle4.OnClose(this.gameObject);
                         break;
 
                     default:
@@ -126,14 +135,11 @@ public class PlayerInteraction : NetworkBehaviour
             CursorManager cursorManager = FindAnyObjectByType<CursorManager>();
             cursorManager.HideCursor();
 
-            PuzzleOne puzzle = FindAnyObjectByType<PuzzleOne>();
-            if (puzzle) { puzzle.OnClose(this.gameObject); }
-            Puzzle2 puzzle2 = FindAnyObjectByType<Puzzle2>();
-            if (puzzle2) { puzzle2.OnClose(this.gameObject); }
-            Puzzle3 puzzle3 = FindAnyObjectByType<Puzzle3>();
-            if (puzzle3) { puzzle3.OnClose(this.gameObject); }
-            Puzzle4 puzzle4 = FindAnyObjectByType<Puzzle4>();
-            if (puzzle4) { puzzle4.OnClose(this.gameObject); }
+            // Only close the puzzle this player actually had open. (Closing every puzzle
+            // used to reset Puzzle 4 / Puzzle 3 for the OTHER player mid-round.)
+            System.Action close = closeOpenPuzzle;
+            closeOpenPuzzle = null;
+            close?.Invoke();
         }
     }
 
